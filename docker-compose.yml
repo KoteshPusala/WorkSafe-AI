@@ -1,0 +1,82 @@
+version: '3.9'
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: safevision_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: safevision
+      POSTGRES_PASSWORD: safevision_dev_password
+      POSTGRES_DB: safevision
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U safevision"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: safevision_backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://safevision:safevision_dev_password@db:5432/safevision
+      SECRET_KEY: ${SECRET_KEY:-change-this-to-a-long-random-secret-key-minimum-32-chars}
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: 120
+      FRONTEND_ORIGINS: http://localhost:5173,http://localhost:3000,http://localhost:80
+      UPLOAD_DIR: /app/uploads
+      MEDIA_DIR: /app/media
+      MODEL_WEIGHTS_PATH: /app/models/yolov8n.pt
+      MODEL_CONFIDENCE: "0.25"
+      MODEL_IOU: "0.45"
+      MAX_IMAGE_SIZE_MB: "20"
+      MAX_VIDEO_SIZE_MB: "500"
+      MAX_VIDEO_DURATION_SECONDS: "300"
+      VIDEO_FRAME_INTERVAL: "1.0"
+      MAX_FRAMES_PER_VIDEO: "300"
+      DEMO_MODE: "true"
+      SEED_ADMIN_EMAIL: admin@safevision.ai
+      SEED_ADMIN_PASSWORD: AdminPass123!
+      SEED_ADMIN_NAME: SafeVision Admin
+      SEED_ORG_NAME: SafeVision Demo Org
+    ports:
+      - "8000:8000"
+    volumes:
+      - uploads_data:/app/uploads
+      - media_data:/app/media
+      - models_data:/app/models
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: safevision_frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+    environment:
+      VITE_API_BASE_URL: http://localhost:8000/api/v1
+
+volumes:
+  postgres_data:
+  uploads_data:
+  media_data:
+  models_data:
